@@ -19,14 +19,18 @@ async def upload_image(
     service: AnalysisService = Depends(get_analysis_service)
 ):
     try:
+        import os
         path = await ImageService.save_upload(file)
         session = await service.create_session(image_path=path)
+        image_url = f"/uploads/{os.path.basename(path)}"
         return ImageUploadResponse(
             session_id=session.id,
+            image_url=image_url,
             message="Image uploaded and validated successfully"
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @router.post("/analyze/{session_id}", response_model=FullAnalysisResponse)
 @router.post("/{session_id}/analyze", response_model=FullAnalysisResponse)

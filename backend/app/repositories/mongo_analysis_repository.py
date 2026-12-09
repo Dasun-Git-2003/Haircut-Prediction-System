@@ -88,3 +88,21 @@ class MongoAnalysisRepository:
             except Exception:
                 pass
         return session
+
+    async def save_analysis(self, session_id: str, face_dict: dict, hair_dict: dict) -> None:
+        """Persist face analysis and hair profile into MongoDB session document."""
+        if self.db_col is not None:
+            try:
+                await self.db_col.update_one(
+                    {"_id": session_id},
+                    {
+                        "$set": {
+                            "status": "completed",
+                            "face_analysis": face_dict,
+                            "hair_profile": hair_dict
+                        }
+                    }
+                )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Failed to update mongo analysis session: {e}")

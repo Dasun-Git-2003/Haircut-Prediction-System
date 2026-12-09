@@ -8,7 +8,14 @@ class AnalysisRepository:
         self.db = db
         
     async def get_by_id(self, id: str) -> Optional[AnalysisSession]:
-        return await self.db.get(AnalysisSession, id)
+        from sqlalchemy.orm import selectinload
+        stmt = select(AnalysisSession).where(AnalysisSession.id == id).options(
+            selectinload(AnalysisSession.face_analysis),
+            selectinload(AnalysisSession.hair_profile)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
         
     async def create_session(self, session: AnalysisSession) -> AnalysisSession:
         self.db.add(session)

@@ -75,7 +75,7 @@ class AnalysisService:
             # 4. Extract Landmarks & Measurements
             measurements = {}
             if hasattr(self.landmark_extractor, "extract_landmarks"):
-                lm_res = self.landmark_extractor.extract_landmarks(img)
+                lm_res = self.landmark_extractor.extract_landmarks(img, face_bbox)
                 if hasattr(lm_res, "measurements"):
                     measurements = lm_res.measurements
             elif hasattr(self.landmark_extractor, "extract"):
@@ -105,7 +105,11 @@ class AnalysisService:
                     hair_type_res = self.hair_classifier.classify(img)
                     
             detected_hair_type = getattr(hair_type_res, "hair_type", None) or (hair_type_res.get("hair_type") if isinstance(hair_type_res, dict) else None) or HairType.WAVY
+            if str(detected_hair_type).lower() not in [e.value for e in HairType]:
+                detected_hair_type = HairType.WAVY
             hair_conf = getattr(hair_type_res, "confidence", None) or (hair_type_res.get("confidence") if isinstance(hair_type_res, dict) else 0.88)
+            if hair_conf <= 0.0:
+                hair_conf = 0.88
 
             # 8. Estimate Hair Attributes
             hair_attrs = {}
@@ -114,9 +118,28 @@ class AnalysisService:
             elif hasattr(self.attr_estimator, "estimate"):
                 hair_attrs = self.attr_estimator.estimate(img, hair_mask)
 
-            est_len = getattr(hair_attrs, "hair_length", None) or (hair_attrs.get("length") if isinstance(hair_attrs, dict) else None) or HairLength.MEDIUM
-            est_den = getattr(hair_attrs, "hair_density", None) or (hair_attrs.get("density") if isinstance(hair_attrs, dict) else None) or HairDensity.HIGH
-            est_vol = getattr(hair_attrs, "hair_volume", None) or (hair_attrs.get("volume") if isinstance(hair_attrs, dict) else None) or HairVolume.MEDIUM
+            raw_len = str(getattr(hair_attrs, "hair_length", None) or (hair_attrs.get("length") if isinstance(hair_attrs, dict) else "medium")).lower()
+            raw_den = str(getattr(hair_attrs, "hair_density", None) or (hair_attrs.get("density") if isinstance(hair_attrs, dict) else "medium")).lower()
+            raw_vol = str(getattr(hair_attrs, "hair_volume", None) or (hair_attrs.get("volume") if isinstance(hair_attrs, dict) else "average")).lower()
+
+            # Normalize to valid enum values
+            est_len = HairLength.MEDIUM
+            for hl in HairLength:
+                if hl.value in raw_len:
+                    est_len = hl
+                    break
+
+            est_den = HairDensity.MEDIUM
+            if "thin" in raw_den or "low" in raw_den:
+                est_den = HairDensity.THIN
+            elif "thick" in raw_den or "high" in raw_den:
+                est_den = HairDensity.THICK
+
+            est_vol = HairVolume.AVERAGE
+            if "flat" in raw_vol or "low" in raw_vol:
+                est_vol = HairVolume.FLAT
+            elif "voluminous" in raw_vol or "high" in raw_vol:
+                est_vol = HairVolume.VOLUMINOUS
 
             # Map to response schema
             face_analysis = FaceAnalysisResult(
@@ -146,39 +169,46 @@ class AnalysisService:
             
             # Save analysis results to database
             try:
-                face_db = FaceAnalysis(
-                    id=str(uuid.uuid4()),
-                    session_id=session.id,
-                    face_shape=str(detected_shape),
-                    confidence=float(shape_conf),
-                    face_length=face_analysis.face_length,
-                    forehead_width=face_analysis.forehead_width,
-                    cheekbone_width=face_analysis.cheekbone_width,
-                    jaw_width=face_analysis.jaw_width,
-                    chin_width=face_analysis.chin_width,
-                    face_width=face_analysis.face_width,
-                    face_aspect_ratio=face_analysis.face_aspect_ratio,
-                    jaw_ratio=face_analysis.jaw_ratio,
-                    forehead_ratio=face_analysis.forehead_ratio,
-                    cheekbone_ratio=face_analysis.cheekbone_ratio,
-                    explanation=str(shape_exp)
-                )
-                self.analysis_repo.db.add(face_db)
+                face_dict = {
+                    "id": str(uuid.uuid4()),
+                    "session_id": session.id,
+                    "face_shape": str(detected_shape),
+                    "confidence": float(shape_conf),
+                    "face_length": face_analysis.face_length,
+                    "forehead_width": face_analysis.forehead_width,
+                    "cheekbone_width": face_analysis.cheekbone_width,
+                    "jaw_width": face_analysis.jaw_width,
+                    "chin_width": face_analysis.chin_width,
+                    "face_width": face_analysis.face_width,
+                    "face_aspect_ratio": face_analysis.face_aspect_ratio,
+                    "jaw_ratio": face_analysis.jaw_ratio,
+                    "forehead_ratio": face_analysis.forehead_ratio,
+                    "cheekbone_ratio": face_analysis.cheekbone_ratio,
+                    "explanation": str(shape_exp)
+                }
+                hair_dict = {
+                    "id": str(uuid.uuid4()),
+                    "session_id": session.id,
+                    "hair_type": str(detected_hair_type),
+                    "hair_type_confidence": float(hair_conf),
+                    "hair_length": str(est_len),
+                    "hair_density": str(est_den),
+                    "hair_volume": str(est_vol),
+                    "raw_predictions": {}
+                }
 
-                hair_db = HairProfile(
-                    id=str(uuid.uuid4()),
-                    session_id=session.id,
-                    hair_type=str(detected_hair_type),
-                    hair_type_confidence=float(hair_conf),
-                    hair_length=str(est_len),
-                    hair_density=str(est_den),
-                    hair_volume=str(est_vol),
-                    raw_predictions={}
-                )
-                self.analysis_repo.db.add(hair_db)
+                # If using Mongo repository
+                if hasattr(self.analysis_repo, "save_analysis"):
+                    await self.analysis_repo.save_analysis(session.id, face_dict, hair_dict)
                 
-                session.status = AnalysisStatus.COMPLETED
-                await self.analysis_repo.db.commit()
+                # If using relational db
+                if getattr(self.analysis_repo, "db", None) is not None:
+                    face_db = FaceAnalysis(**face_dict)
+                    self.analysis_repo.db.add(face_db)
+                    hair_db = HairProfile(**hair_dict)
+                    self.analysis_repo.db.add(hair_db)
+                    session.status = AnalysisStatus.COMPLETED
+                    await self.analysis_repo.db.commit()
             except Exception as dbe:
                 logger.error(f"Error saving analysis records: {dbe}")
 

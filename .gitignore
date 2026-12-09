@@ -1,68 +1,32 @@
+# Environment secrets
+.env
+backend/.env
+frontend/.env
+*.local
+
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-*.egg-info/
-dist/
-build/
-*.egg
-.eggs/
-*.whl
-.Python
-env/
-venv/
 .venv/
-pip-log.txt
-
-# ML Models
-*.pkl
-*.pth
-*.pt
-*.h5
-*.onnx
-ml/saved_models/
-ml/datasets/
-
-# Environment
-.env
-.env.local
-.env.production
-
-# Node
-node_modules/
-frontend/node_modules/
-frontend/dist/
-frontend/.cache/
-*.tsbuildinfo
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
-Thumbs.db
-
-# Docker
-docker-compose.override.yml
-
-# Uploads and generated files
-backend/uploads/
-backend/generated/
-backend/static/
-
-# Test
-.coverage
-htmlcov/
+venv/
 .pytest_cache/
-coverage/
-
-# Logs
-*.log
-logs/
-
-# Database
 *.db
 *.sqlite3
+
+# Private user photo storage & test artifacts
+backend/storage/
+backend/uploads/
+backend/generated/
+backend/tests/.test_storage/
+backend/test_fallback_*.jpg
+test_output_tryon.jpg
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -29,12 +29,35 @@ class TryOnService:
         session_id = getattr(rec, "session_id", "default_session") if rec else "default_session"
         hairstyle_id = getattr(rec, "hairstyle_id", None) if rec else None
         
-        session = await self.analysis_repo.get_by_id(session_id) if session_id else None
+        # 1. Resolve hairstyle from recommendation or directly from ID/name
+        hs = None
+        if hairstyle_id:
+            hs = await self.hairstyle_repo.get_by_id(hairstyle_id)
+            
+        if not hs:
+            # Check if recommendation_id is directly a hairstyle ID or name
+            hs = await self.hairstyle_repo.get_by_id(recommendation_id)
+            
+        if not hs:
+            all_hs = await self.hairstyle_repo.get_all(limit=100)
+            for h in all_hs:
+                if str(h.id) == str(recommendation_id) or h.name.lower() in str(recommendation_id).lower() or str(recommendation_id).lower() in h.name.lower():
+                    hs = h
+                    break
+
+        hs_name = hs.name if hs else "Recommended Hairstyle"
+        hs_desc = hs.description if hs else "Modern professional haircut"
+        
+        # 2. Resolve session & user uploaded image
+        session = await self.analysis_repo.get_by_id(session_id) if session_id and session_id != "default_session" else None
         original_image_path = session.original_image_path if session else ""
         
-        hs = await self.hairstyle_repo.get_by_id(hairstyle_id) if hairstyle_id else None
-        hs_name = hs.name if hs else "Recommended Hairstyle"
-        hs_desc = hs.description if hs else "Natural modern haircut"
+        if not (original_image_path and os.path.exists(original_image_path)):
+            upload_files = [f for f in os.listdir(settings.UPLOAD_DIR) if not f.startswith(".")] if os.path.exists(settings.UPLOAD_DIR) else []
+            if upload_files:
+                # Use most recent user upload
+                sorted_files = sorted(upload_files, key=lambda f: os.path.getmtime(os.path.join(settings.UPLOAD_DIR, f)))
+                original_image_path = os.path.join(settings.UPLOAD_DIR, sorted_files[-1])
         
         hair_type = "natural"
         if session and getattr(session, "hair_profile", None):
@@ -42,13 +65,14 @@ class TryOnService:
         
         provider = get_provider({"provider": settings.GENAI_PROVIDER})
         
-        # Load image bytes if original file exists
+        # Load real image bytes
         image_bytes = b""
         if original_image_path and os.path.exists(original_image_path):
             with open(original_image_path, "rb") as f:
                 image_bytes = f.read()
         else:
             image_bytes = b"mock_original_image_bytes"
+
 
         start_time = time.time()
         try:
@@ -117,3 +141,49 @@ class TryOnService:
             status=res.status,
             generation_time_ms=res.generation_time_ms
         )
+
+    async def edit_image_hairstyle(
+        self,
+        image_bytes: bytes,
+        prompt: str,
+        hairstyle_name: str = "Modern Haircut",
+        original_filename: str = "input.jpg"
+    ) -> dict:
+        start_time = time.time()
+        provider = get_provider({"provider": settings.GENAI_PROVIDER})
+        
+        os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+        orig_filename = f"upload_{uuid.uuid4().hex[:8]}_{original_filename}"
+        orig_path = os.path.join(settings.UPLOAD_DIR, orig_filename)
+        with open(orig_path, "wb") as f:
+            f.write(image_bytes)
+            
+        try:
+            generated_bytes = await provider.generate_hairstyle_preview(
+                image=image_bytes,
+                hairstyle_name=hairstyle_name,
+                hairstyle_description=prompt,
+                hair_type="textured"
+            )
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).error(f"Image edit generation error: {e}")
+            generated_bytes = image_bytes
+            
+        gen_time = int((time.time() - start_time) * 1000)
+        
+        os.makedirs(settings.GENERATED_DIR, exist_ok=True)
+        gen_filename = f"tryon_{uuid.uuid4().hex[:12]}.png"
+        gen_filepath = os.path.join(settings.GENERATED_DIR, gen_filename)
+        with open(gen_filepath, "wb") as f:
+            f.write(generated_bytes)
+            
+        return {
+            "status": "success",
+            "prompt": prompt,
+            "hairstyle_name": hairstyle_name,
+            "original_image_url": f"/uploads/{orig_filename}",
+            "generated_image_url": f"/generated/{gen_filename}",
+            "generation_time_ms": gen_time
+        }
+

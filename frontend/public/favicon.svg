@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="smGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="48%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="smBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181F"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#smBg)"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="url(#smGrad)" stroke-opacity="0.45" stroke-width="1.5"/>
+  <!-- Flowing hair strands + abstract facial profile silhouette -->
+  <path d="M18 39C18 24.5 25.5 16 37 16C42.5 16 46.5 18.2 49 21.5C43.5 20.5 37.5 22.8 33.5 27.5C29.5 32.2 28.5 38.5 31 45.5C23.5 45.5 18 43 18 39Z" fill="url(#smGrad)" fill-opacity="0.22"/>
+  <path d="M19 37C19.2 24.5 26.8 16.5 37.8 16.5C42.8 16.5 46.4 18.4 48.5 21.2" stroke="url(#smGrad)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M23.5 43.5C24.5 32.5 30.8 25.5 40.5 24.8C43.8 24.6 46.5 25.5 48.2 27" stroke="#C4B5FD" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Abstract scissor-blade transformation contour forming chin silhouette -->
+  <path d="M31.5 47.5C36.8 47.2 42.2 43.2 44.6 36.2" stroke="#F8FAFC" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- AI transformation spark -->
+  <path d="M46 12L47.3 15.2L50.5 16.5L47.3 17.8L46 21L44.7 17.8L41.5 16.5L44.7 15.2L46 12Z" fill="#C4B5FD"/>
+</svg>

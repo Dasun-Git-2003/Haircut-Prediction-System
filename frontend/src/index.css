@@ -4,79 +4,75 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 262 83.3% 57.8%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 347 89% 60%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 38 92% 50%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 262 83.3% 57.8%;
-    --radius: 0.75rem;
+    --bg-main: 248 249 252;
+    --bg-secondary: 241 243 248;
+    --bg-card: 255 255 255;
+    --bg-elevated: 244 244 249;
+    --text-primary: 15 15 20;
+    --text-secondary: 100 100 114;
+    --border-subtle: 226 228 235;
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 262 83.3% 57.8%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 347 89% 60%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 38 92% 50%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 262 83.3% 57.8%;
+    --bg-main: 9 9 11;        /* #09090B */
+    --bg-secondary: 16 16 20; /* #101014 */
+    --bg-card: 24 24 31;      /* #18181F */
+    --bg-elevated: 34 34 44;  /* #22222C */
+    --text-primary: 248 250 252; /* #F8FAFC */
+    --text-secondary: 161 161 170; /* #A1A1AA */
+    --border-subtle: 45 45 56; /* #2D2D38 */
   }
-}
 
-@layer base {
   * {
     @apply border-border;
   }
-  body {
-    @apply bg-background text-foreground font-sans antialiased;
+
+  html {
     scroll-behavior: smooth;
   }
-  
-  /* Custom scrollbar */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased transition-colors duration-200;
   }
-  ::-webkit-scrollbar-track {
-    background: transparent;
+
+  h1, h2, h3, h4 {
+    @apply font-display tracking-tight;
   }
-  ::-webkit-scrollbar-thumb {
-    @apply bg-muted-foreground/30 rounded-full;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    @apply bg-muted-foreground/50;
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
-.glass {
-  @apply bg-background/60 backdrop-blur-md border border-white/20 dark:border-white/10;
+.glass-panel {
+  @apply bg-card/75 backdrop-blur-2xl border border-border/80;
 }
-.text-gradient {
-  @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-secondary;
+
+.glass-nav {
+  @apply bg-background/75 backdrop-blur-2xl border border-border/75 shadow-[0_8px_32px_rgba(0,0,0,0.35)];
+}
+
+.accent-gradient-text {
+  @apply bg-gradient-to-r from-[#C4B5FD] via-[#A78BFA] to-[#6366F1] bg-clip-text text-transparent;
+}
+
+.accent-button {
+  @apply bg-gradient-to-r from-[#A78BFA] to-[#6366F1] text-white font-semibold shadow-glow hover:brightness-110 active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed;
+}
+
+.ambient-violet {
+  background: radial-gradient(60% 50% at 50% 0%, rgba(167, 139, 250, 0.16) 0%, rgba(99, 102, 241, 0.06) 45%, transparent 78%);
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03) 25%, rgba(167, 139, 250, 0.1) 50%, rgba(255, 255, 255, 0.03) 75%);
+  background-size: 200% 100%;
+  @apply animate-shimmer;
 }

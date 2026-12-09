@@ -22,3 +22,18 @@ class TryOnStatusResponse(BaseModel):
     generated_image_url: Optional[str] = None
     
     model_config = ConfigDict(from_attributes=True)
+
+class DirectImageEditRequest(BaseModel):
+    image_url: Optional[str] = None
+    session_id: Optional[str] = None
+    prompt: str
+    hairstyle_name: Optional[str] = "Modern Haircut"
+
+class DirectImageEditResponse(BaseModel):
+    status: str
+    prompt: str
+    hairstyle_name: str
+    original_image_url: str
+    generated_image_url: str
+    generation_time_ms: int
+

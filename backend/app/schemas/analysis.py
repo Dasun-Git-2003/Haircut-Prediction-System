@@ -4,6 +4,7 @@ from app.schemas.common import FaceShape, HairType, HairLength, HairDensity, Hai
 
 class ImageUploadResponse(BaseModel):
     session_id: str
+    image_url: Optional[str] = None
     message: str
 
 class FaceAnalysisResult(BaseModel):

@@ -1,107 +1,47 @@
-# System Architecture: StyleAI
+# StyleMorph AI — System Architecture
 
-## 1. Architectural Overview
+## 1. High-Level Architecture
 
-StyleAI is a full-stack, AI-powered hairstyle recommendation and virtual try-on web application designed for explainability, modularity, and high-performance visual processing.
-
-The core design principle separates **Recommendation** (produced via Computer Vision, Geometric Feature Extraction, ML classification, and Hybrid scoring) from **Visualization** (powered by Generative AI image editing).
+StyleMorph AI separates the web client, API orchestration layer, computer vision pipeline, generative AI providers, persistent database, private media storage, and background job workers into modular components:
 
 ```mermaid
-graph TB
-    subgraph Frontend["React Frontend (Vite + TypeScript + Tailwind)"]
-        LP[Landing Page]
-        UP[Upload & Quality Validation]
-        AP[Animated Analysis Progress]
-        PP[User Preferences Selector]
-        RP[Results & Style Profile]
-        TP[Interactive AI Try-On Slider]
-        DB[User Dashboard & History]
-        AD[Admin Hairstyle Manager]
-    end
-
-    subgraph Backend["FastAPI Backend (Async Architecture)"]
-        API[API Router Layer]
-        AUTH[JWT Authentication]
-        SVC[Business Services Layer]
-        REPO[Repository Layer]
-    end
-
-    subgraph ML["Modular Machine Learning Pipeline"]
-        VAL[Image Quality Validator<br/>Laplacian Variance + Resolution]
-        DET[Face Detector<br/>MediaPipe Face Detection]
-        LM[Landmark Extractor<br/>MediaPipe Face Mesh 468 pts]
-        FSC[Face Shape Classifier<br/>Random Forest + Ratio Heuristics]
-        HSC[Hair Segmentation<br/>DeepLabV3 / U-Net Masking]
-        HTC[Hair Type Classifier<br/>Figaro1k 7-Class MobileNetV3]
-        HAE[Hair Attribute Estimator<br/>Length, Density, Volume]
-        REC[Hybrid Recommendation Engine<br/>Weighted 6-Factor Compatibility]
-    end
-
-    subgraph GenAI["GenAI Provider Layer"]
-        PROV_BASE[AIImageProvider Interface]
-        GEM[GeminiProvider]
-        OAI[OpenAIProvider]
-        SD[StableDiffusionProvider]
-    end
-
-    subgraph Storage["Data & Storage Layer"]
-        POSTGRES[(PostgreSQL / SQLite Database)]
-        STATIC[Local / Object Storage<br/>Uploads & Generated Previews]
-    end
-
-    Frontend -->|REST API / Axios| API
-    API --> AUTH
-    API --> SVC
-    SVC --> REPO
-    REPO --> POSTGRES
-
-    SVC --> VAL
-    VAL --> DET
-    DET --> LM
-    LM --> FSC
-    DET --> HSC
-    HSC --> HTC
-    HSC --> HAE
-    FSC --> REC
-    HTC --> REC
-    HAE --> REC
-
-    SVC --> PROV_BASE
-    PROV_BASE --> GEM
-    PROV_BASE --> OAI
-    PROV_BASE --> SD
-    PROV_BASE --> STATIC
+flowchart LR
+    UI["React + TypeScript SPA<br/>(TanStack Query, Tailwind)"] --> API["FastAPI REST API<br/>(JWT + Argon2, Rate Limit)"]
+    API --> CV["CV Pipeline<br/>(OpenCV + MediaPipe 478 Landmarks)"]
+    API --> REC["Hybrid Recommender<br/>(55-Style JSON KB + Gemini)"]
+    API --> QUEUE["Job Manager<br/>(Redis Queue / Async Runner)"]
+    QUEUE --> WORKER["Generation Worker"]
+    WORKER --> GEN["Gemini Image Editing<br/>(Original Portrait Reference)"]
+    WORKER --> VAL["Quality Validator<br/>(Face Count, Geometry, BG Check)"]
+    API --> DB[("MongoDB Atlas")]
+    WORKER --> DB
+    API --> STORE["Private Storage<br/>(Cloudinary Auth / Local Signed)"]
+    WORKER --> STORE
 ```
 
----
+## 2. Backend Module Layout (`backend/app/`)
 
-## 2. Core Subsystems
+| Module | Responsibility |
+|---|---|
+| `config.py` | Pydantic `BaseSettings` with startup validation, env-driven Gemini model IDs, zero hardcoded secrets. |
+| `database/mongo_store.py` | PyMongo connection manager, index creation across all 6 core collections + `image_assets` & `revoked_tokens`, plus an in-memory adapter for isolated automated testing. |
+| `services/image_preprocessing.py` | Magic-byte validation, decompression-bomb protection, EXIF orientation normalization, metadata stripping, Laplacian blur detection, lighting analysis, and dual reference/CV image generation. |
+| `services/face_detection.py` | Enforces the single-face portrait rule using MediaPipe Face Landmarker with OpenCV Haar cascade fallback. |
+| `services/facial_landmarks.py` | Extracts 478 MediaPipe landmarks, computes resolution-invariant ratios, jaw angle, symmetry score, 3D head pose (`yaw`/`pitch`/`roll`), and normalized overlay points for frontend visualization. |
+| `services/face_classifier.py` | Configurable geometry rule classifier across 6 face shapes (`Oval`, `Round`, `Square`, `Heart`, `Diamond`, `Oblong`) with transparent uncertainty flagging and optional trained ML model (`joblib`) hook. |
+| `services/hair_analysis.py` | Gemini multimodal hair characteristic analyzer (no medical diagnoses) with editable structured output. |
+| `services/recommendation_engine.py` | Deterministic multi-factor filtering over `data/hairstyles.json` (55 distinct styles) + Gemini multimodal reasoning with Pydantic schema validation, unknown-ID/duplicate rejection, and deterministic fallback. |
+| `services/gemini_service.py` | Google GenAI SDK wrapper with configurable `GEMINI_TEXT_MODEL` & `GEMINI_IMAGE_MODEL`, strict binary image extraction, timeouts, rate-limit detection, and exponential backoff retries. |
+| `services/image_generator.py` | Provider interface (`ImageGenerationProvider`), `GeminiImageProvider`, `MockImageProvider`, and concurrency-bounded parallel batch executor that always feeds the original photograph independently per style. |
+| `services/hair_segmentation.py` | Optional CPU/BiSeNet hair & protected-face mask module gated by `ENABLE_HAIR_SEGMENTATION`. |
+| `services/quality_validator.py` | Validates decoded image, resolution, face count, landmark drift, background histogram similarity, visible hair-region delta, and optional consent-based ephemeral cosine similarity. |
+| `services/storage_service.py` | Private storage via Cloudinary authenticated assets or local private directories served solely via JWT ownership or short-lived HMAC-SHA256 signed URLs. |
+| `workers/job_runner.py` & `redis_worker.py` | Persistent generation job state machine (`PENDING` → `GENERATING` → `VALIDATING` → `COMPLETED`/`PARTIALLY_COMPLETED`/`FAILED`/`CANCELLED`) with duplicate prevention, cancellation, independent retry, and worker restart recovery. |
+| `middleware/security.py` | Security response headers and sliding-window per-IP rate limiting for auth and generation routes. |
 
-### 2.1 Computer Vision & Face Geometry
-1. **Validation**: Laplacian blur variance calculation (rejects images below threshold 100), dimensions check (minimum 200x200), single-face verification.
-2. **MediaPipe Face Mesh**: 468 landmark points are used to calculate 10 scale-invariant facial ratios:
-   - `face_length` (trichion / landmark 10 to gnathion / landmark 152)
-   - `forehead_width` (landmarks 70 to 300)
-   - `cheekbone_width` (zygomatic arches / landmarks 234 to 454)
-   - `jaw_width` (gonion points / landmarks 172 to 397)
-   - `chin_width` (landmarks 202 to 422)
-   - `aspect_ratio`, `jaw_ratio`, `forehead_ratio`, `cheekbone_ratio`
-3. **Face Shape Classification**: Distinguishes between **Oval**, **Round**, **Square**, **Oblong**, **Heart**, and **Diamond** using Random Forest models or rule-based geometric boundaries.
+## 3. Frontend Module Layout (`frontend/src/`)
 
-### 2.2 Hair Analysis & Figaro1k Integration
-- Utilizes the **Figaro1k** dataset (1,050 photographs with pixel-level hair segmentation masks and 7 hairstyle classes: *straight, wavy, curly, kinky, braids, dreadlocks, short-men*).
-- Outputs hair texture, estimated length, density (low/medium/high), and volume.
-
-### 2.3 Hybrid Recommendation Engine
-Calculates a multi-factor compatibility score normalized to 0–100%:
-$$\text{Score} = 0.35 \cdot S_{\text{face}} + 0.25 \cdot S_{\text{hair}} + 0.10 \cdot S_{\text{length}} + 0.10 \cdot S_{\text{density}} + 0.15 \cdot S_{\text{preference}} + 0.05 \cdot S_{\text{maintenance}}$$
-
-Each recommendation includes explainable bullet points describing why the hairstyle matches the user's facial geometry and hair type.
-
-### 2.4 Generative AI Provider Abstraction
-The `AIImageProvider` interface allows plugging in different providers:
-- **Google Gemini**
-- **OpenAI DALL-E / GPT-4o**
-- **Stable Diffusion** (Automatic1111 / ComfyUI img2img with inpainting masks)
-
-Controlled dynamically via the `GENAI_PROVIDER` environment variable.
+- **`context/`**: `AuthContext` (JWT + automatic refresh token rotation via Axios interceptor), `ThemeContext` (dark `#09090B` default + light mode toggle).
+- **`services/api.ts`**: Centralized Axios client, signed URL resolver, and typed endpoint modules (`authApi`, `studioApi`, `hairstylesApi`, `historyApi`).
+- **`components/`**: Modular `upload/PhotoUploadDropzone`, `analysis/LandmarkOverlayCanvas`, `hairstyles/PreferencesForm`, `comparison/BeforeAfterSlider`, `layout/Navbar` & `AppLayout`, `common/CommonUI`.
+- **`pages/`**: `LandingPage`, `AuthPages`, `DashboardPage`, `StudioWizardPage`, `ResultsPage`, `CustomTryOnPage`, `ExploreHairstylesPage`, `HistoryPage`.

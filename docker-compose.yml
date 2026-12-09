@@ -1,20 +1,27 @@
-version: '3.8'
-
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: styleai-db
-    environment:
-      POSTGRES_USER: styleai
-      POSTGRES_PASSWORD: styleai_dev_password
-      POSTGRES_DB: styleai
+  mongodb:
+    image: mongo:7
+    container_name: stylemorph-mongodb
     ports:
-      - "5432:5432"
+      - "27017:27017"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mongodb_data:/data/db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U styleai"]
-      interval: 5s
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: stylemorph-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
       timeout: 5s
       retries: 5
 
@@ -22,36 +29,76 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: styleai-backend
+    container_name: stylemorph-backend
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://styleai:styleai_dev_password@postgres:5432/styleai
-      - JWT_SECRET=${JWT_SECRET:-styleai-dev-jwt-secret-change-in-production}
-      - GENAI_PROVIDER=${GENAI_PROVIDER:-gemini}
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - STABLE_DIFFUSION_URL=${STABLE_DIFFUSION_URL:-}
-      - ENVIRONMENT=production
-      - CORS_ORIGINS=http://localhost:3000,http://localhost:5173
+      APP_NAME: StyleMorph AI
+      APP_ENV: ${APP_ENV:-development}
+      PORT: 8000
+      AI_MODE: ${AI_MODE:-mock}
+      IMAGE_GENERATION_PROVIDER: ${IMAGE_GENERATION_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_TEXT_MODEL: ${GEMINI_TEXT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-gemini-3.1-flash-image}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-stylemorph_ai}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      JWT_SECRET: ${JWT_SECRET:-change-this-in-production-min-32-chars-dev-key}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
     volumes:
-      - backend_uploads:/app/uploads
-      - backend_generated:/app/generated
+      - private_storage:/app/storage
     depends_on:
-      postgres:
+      mongodb:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: stylemorph-worker
+    command: ["python", "-m", "app.workers.redis_worker"]
+    environment:
+      APP_NAME: StyleMorph AI
+      APP_ENV: ${APP_ENV:-production}
+      AI_MODE: ${AI_MODE:-mock}
+      IMAGE_GENERATION_PROVIDER: ${IMAGE_GENERATION_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_TEXT_MODEL: ${GEMINI_TEXT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-gemini-3.1-flash-image}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-stylemorph_ai}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      JWT_SECRET: ${JWT_SECRET:-change-this-in-production-min-32-chars-dev-key}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+    volumes:
+      - private_storage:/app/storage
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: styleai-frontend
+    container_name: stylemorph-frontend
     ports:
       - "3000:80"
     depends_on:
       - backend
 
 volumes:
-  postgres_data:
-  backend_uploads:
-  backend_generated:
+  mongodb_data:
+  redis_data:
+  private_storage:

@@ -21,9 +21,7 @@ class RecommendationService:
         self.engine = RecommendationEngine()
 
     async def get_recommendations(self, session_id: str, prefs: Optional[UserPreferences] = None) -> RecommendationResponse:
-        session = await self.analysis_repo.get_by_id(session_id)
-        if not session:
-            raise ValueError("Session not found")
+        session = await self.analysis_repo.get_by_id(session_id) if session_id and session_id != "session_default" else None
             
         hairstyles = await self.hairstyle_repo.get_all(limit=100)
         if not hairstyles:
@@ -35,12 +33,23 @@ class RecommendationService:
         hair_length = "medium"
         hair_density = "medium"
         
-        if getattr(session, "face_analysis", None):
-            face_shape = getattr(session.face_analysis, "face_shape", "oval")
-        if getattr(session, "hair_profile", None):
-            hair_type = getattr(session.hair_profile, "hair_type", "straight")
-            hair_length = getattr(session.hair_profile, "hair_length", "medium")
-            hair_density = getattr(session.hair_profile, "hair_density", "medium")
+        if session:
+            try:
+                fa = getattr(session, "face_analysis", None)
+                if fa and getattr(fa, "face_shape", None):
+                    face_shape = str(fa.face_shape)
+            except Exception:
+                pass
+                
+            try:
+                hp = getattr(session, "hair_profile", None)
+                if hp:
+                    hair_type = str(getattr(hp, "hair_type", "straight"))
+                    hair_length = str(getattr(hp, "hair_length", "medium"))
+                    hair_density = str(getattr(hp, "hair_density", "medium"))
+            except Exception:
+                pass
+
 
         face_analysis_data = {"face_shape": face_shape}
         hair_analysis_data = {

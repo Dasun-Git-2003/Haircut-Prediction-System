@@ -9,6 +9,8 @@ from app.repositories.analysis_repository import AnalysisRepository
 from app.schemas.recommendation import UserPreferences, RecommendationResponse
 from app.services.recommendation_service import RecommendationService
 
+from fastapi import APIRouter, Depends, HTTPException, Body
+
 router = APIRouter()
 
 from app.repositories.mongo_recommendation_repository import MongoRecommendationRepository
@@ -25,13 +27,12 @@ def get_recommendation_service(db: AsyncSession = Depends(get_db)) -> Recommenda
 @router.post("/{session_id}", response_model=RecommendationResponse)
 async def create_recommendations(
     session_id: Optional[str] = None,
-    prefs: Optional[UserPreferences] = None,
+    prefs: Optional[UserPreferences] = Body(default=None),
     service: RecommendationService = Depends(get_recommendation_service)
 ):
     try:
-        if not session_id:
-            raise HTTPException(status_code=400, detail="session_id is required")
-        return await service.get_recommendations(session_id, prefs)
+        target_session = session_id or "session_default"
+        return await service.get_recommendations(target_session, prefs)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

@@ -653,28 +653,44 @@ HAIRSTYLES = [
     },
 ]
 
+# Populate verified high-resolution CDN images
+from app.database.update_images import IMAGE_MAP, DEFAULT_IMAGE
+for h in HAIRSTYLES:
+    key = h["name"].strip().lower()
+    img_url = IMAGE_MAP.get(key, DEFAULT_IMAGE)
+    h["image_url"] = img_url
+    h["thumbnail_url"] = img_url
+
 
 async def seed_database(db: AsyncSession) -> None:
-    """Seed the relational hairstyle database if empty."""
+    """Seed the relational hairstyle database if empty, or update stale paths."""
     try:
         result = await db.execute(select(Hairstyle).limit(1))
         existing = result.scalars().first()
-        if existing:
-            logger.info("Hairstyles already seeded in relational DB, skipping.")
-            return
-
-        logger.info(f"Seeding {len(HAIRSTYLES)} hairstyles...")
-        for data in HAIRSTYLES:
-            hairstyle = Hairstyle(**data)
-            db.add(hairstyle)
-
-        await db.commit()
-        logger.info(f"Successfully seeded {len(HAIRSTYLES)} hairstyles in relational DB.")
+        if not existing:
+            logger.info(f"Seeding {len(HAIRSTYLES)} hairstyles...")
+            for data in HAIRSTYLES:
+                hairstyle = Hairstyle(**data)
+                db.add(hairstyle)
+            await db.commit()
+            logger.info(f"Successfully seeded {len(HAIRSTYLES)} hairstyles in relational DB.")
+        else:
+            # Always update image URLs for all existing records to ensure local assets
+            result_all = await db.execute(select(Hairstyle))
+            updated = 0
+            for item in result_all.scalars().all():
+                k = (item.name or "").strip().lower()
+                url = IMAGE_MAP.get(k, DEFAULT_IMAGE)
+                item.image_url = url
+                item.thumbnail_url = url
+                updated += 1
+            await db.commit()
+            logger.info(f"Relational DB: updated {updated} hairstyle image URLs to local assets.")
     except Exception as e:
         logger.error(f"Error seeding relational hairstyles: {e}")
 
 async def seed_mongo_database() -> None:
-    """Seed hairstyles collection in MongoDB Atlas if empty."""
+    """Seed hairstyles collection in MongoDB Atlas if empty, or update stale paths."""
     from app.database.mongodb import get_mongo_db
     import uuid
     from datetime import datetime, timezone
@@ -686,22 +702,30 @@ async def seed_mongo_database() -> None:
         
     try:
         count = await mongo_db.hairstyles.count_documents({})
-        if count > 0:
-            logger.info(f"MongoDB already has {count} hairstyles. Skipping seed.")
-            return
-
-        logger.info(f"Seeding {len(HAIRSTYLES)} hairstyles into MongoDB Atlas...")
-        docs = []
-        now = datetime.now(timezone.utc)
-        for h in HAIRSTYLES:
-            doc = dict(h)
-            doc["_id"] = str(uuid.uuid4())
-            doc["id"] = doc["_id"]
-            doc["created_at"] = now
-            doc["updated_at"] = now
-            docs.append(doc)
+        if count == 0:
+            logger.info(f"Seeding {len(HAIRSTYLES)} hairstyles into MongoDB Atlas...")
+            docs = []
+            now = datetime.now(timezone.utc)
+            for h in HAIRSTYLES:
+                doc = dict(h)
+                doc["_id"] = str(uuid.uuid4())
+                doc["id"] = doc["_id"]
+                doc["created_at"] = now
+                doc["updated_at"] = now
+                docs.append(doc)
             
-        await mongo_db.hairstyles.insert_many(docs)
-        logger.info(f"Successfully seeded {len(docs)} hairstyles into MongoDB Atlas!")
+            await mongo_db.hairstyles.insert_many(docs)
+            logger.info(f"Successfully seeded {len(docs)} hairstyles into MongoDB Atlas!")
+        else:
+            # Always update all records to ensure local asset paths from IMAGE_MAP
+            updated = 0
+            for h in HAIRSTYLES:
+                result = await mongo_db.hairstyles.update_many(
+                    {"name": h["name"]},
+                    {"$set": {"image_url": h["image_url"], "thumbnail_url": h["thumbnail_url"]}}
+                )
+                updated += result.modified_count
+            logger.info(f"MongoDB Atlas hairstyles: updated {updated} records to local asset paths.")
     except Exception as e:
         logger.error(f"Failed to seed hairstyles into MongoDB: {e}")
+

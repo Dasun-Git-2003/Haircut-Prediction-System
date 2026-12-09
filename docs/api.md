@@ -1,219 +1,86 @@
-# StyleAI REST API Reference
+# StyleMorph AI — REST API Reference
 
-Base URL: `http://localhost:8000/api`
+Base URL: `http://localhost:8000/api`  
+Interactive Swagger/OpenAPI documentation: `http://localhost:8000/api/docs`
 
-Interactive Documentation (Swagger UI): `http://localhost:8000/docs`
-
----
-
-## 1. Authentication
-
-### `POST /auth/register`
-Register a new user account.
-
-**Request Body:**
-```json
-{
-  "email": "user@example.com",
-  "username": "styleuser",
-  "password": "SecurePassword123!"
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "id": "c1f10927-4a06-4df4-a82f-2db4719601be",
-  "email": "user@example.com",
-  "username": "styleuser",
-  "is_active": true,
-  "is_admin": false,
-  "avatar_url": null
-}
-```
+All protected routes require `Authorization: Bearer <access_token>` and enforce strict resource ownership (`user_id` verification).
 
 ---
 
-### `POST /auth/login`
-Authenticate and obtain a JWT bearer token.
+## Authentication (`/api/auth`)
 
-**Request Body:**
-```json
-{
-  "username": "user@example.com",
-  "password": "SecurePassword123!"
-}
-```
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Register new user with Argon2 password hash, return access + refresh JWTs. | `201` |
+| `POST` | `/api/auth/login` | Authenticate user and issue JWT pair. | `200` |
+| `POST` | `/api/auth/refresh` | Rotate refresh token (revokes previous JTI) and issue new JWT pair. | `200` |
+| `POST` | `/api/auth/logout` | Revoke active access & refresh JTIs. | `200` |
+| `GET` | `/api/auth/me` | Return authenticated user profile and default preferences. | `200` |
+| `PATCH` | `/api/auth/me` | Update user name and default hairstyle preferences. | `200` |
+| `DELETE` | `/api/auth/account` | Permanently delete account, sessions, favorites, and all private photos. | `200` |
 
-**Response (200 OK):**
-```json
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "bearer"
-}
-```
+## Image Processing (`/api/images`)
 
----
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `POST` | `/api/images/upload` | Multipart upload (`file`, `consent_confirmed=true`). Validates magic bytes, EXIF, blur, lighting, and single face; creates an `analysis_session`. | `201` |
+| `GET` | `/api/images/{image_id}` | Stream private image ONLY for authenticated owner or valid unexpired HMAC-signed URL (`uid`, `exp`, `sig`). | `200` / `403` |
+| `DELETE` | `/api/images/{image_id}` | Permanently delete owned private image asset. | `200` |
 
-## 2. User Profile
+## Facial Analysis (`/api/analysis`)
 
-### `GET /users/profile`
-Get the authenticated user's profile details.  
-*Requires Header: `Authorization: Bearer <token>`*
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `POST` | `/api/analysis/{session_id}` | Run MediaPipe 478-landmark extraction, normalized geometry ratios, face shape estimate, and Gemini hair characteristics analysis. | `200` |
+| `GET` | `/api/analysis/{session_id}` | Retrieve analysis results and landmark overlay coordinates. | `200` |
+| `PATCH` | `/api/analysis/{session_id}` | Manually override estimated face shape, hair characteristics, or user preferences. | `200` |
 
----
+## Recommendations (`/api/recommendations`)
 
-## 3. Analysis Pipeline
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `POST` | `/api/recommendations/{session_id}` | Generate ≥2 distinct personalized recommendations combining 55-style KB filtering and Gemini multimodal reasoning (with deterministic fallback). | `200` |
+| `GET` | `/api/recommendations/{session_id}` | List persisted recommendations for a session. | `200` |
 
-### `POST /analysis/upload`
-Upload an image for quality validation and session initialization.  
-*Content-Type: `multipart/form-data`*
+## Virtual Try-On Generation (`/api/generation`)
 
-**Form Data:**
-- `file`: Image file (JPEG, PNG, WebP)
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `POST` | `/api/generation/{session_id}` | Queue independent parallel virtual try-on jobs (always referencing the original portrait). Returns `session_id` + `job_ids`. | `202` |
+| `GET` | `/api/generation/{session_id}/status` | Poll real backend job states (`PENDING`, `GENERATING`, `VALIDATING`, `PARTIALLY_COMPLETED`, `COMPLETED`, `FAILED`, `CANCELLED`). | `200` |
+| `POST` | `/api/generation/{session_id}/retry` | Retry only failed (or specifically chosen) styles without regenerating completed looks. | `202` |
+| `POST` | `/api/generation/{session_id}/more` | Recommend and generate additional distinct hairstyles for the session. | `202` |
+| `POST` | `/api/generation/custom` | Multipart form (`prompt`, optional `original_photo` or `session_id`, optional hairstyle `reference_photo`, length/colour/fade/texture). | `202` |
+| `POST` | `/api/generation/jobs/{job_id}/cancel` | Cancel an active pending/running generation job. | `200` |
 
-**Response (200 OK):**
-```json
-{
-  "session_id": "84c8a2ef-91f8-479c-b17f-71ca37cf6e44",
-  "message": "Image uploaded and validated successfully"
-}
-```
+## Results (`/api/results`)
 
----
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `GET` | `/api/results/{session_id}` | Fetch complete session summary, original portrait signed URL, recommendations, generated try-on images, and quality reports. | `200` |
+| `GET` | `/api/results/images/{image_id}/download` | Download generated try-on photograph as an attachment. | `200` |
+| `DELETE` | `/api/results/images/{image_id}` | Permanently delete a single generated try-on photograph. | `200` |
 
-### `POST /analysis/analyze/{session_id}`
-Run MediaPipe face detection, landmark extraction, geometric shape classification, and hair feature analysis.
+## Hairstyle Knowledge Base (`/api/hairstyles`)
 
-**Response (200 OK):**
-```json
-{
-  "session_id": "84c8a2ef-91f8-479c-b17f-71ca37cf6e44",
-  "status": "completed",
-  "original_image_url": "/uploads/84c8a2ef-91f8.jpg",
-  "face_analysis": {
-    "face_shape": "oval",
-    "confidence": 0.93,
-    "face_length": 1.45,
-    "forehead_width": 1.02,
-    "cheekbone_width": 1.15,
-    "jaw_width": 0.92,
-    "chin_width": 0.48,
-    "face_width": 1.15,
-    "face_aspect_ratio": 1.26,
-    "jaw_ratio": 0.80,
-    "forehead_ratio": 0.89,
-    "cheekbone_ratio": 1.00,
-    "explanation": "Your face appears oval because it is longer than it is wide, with balanced forehead, cheekbones, and jawline."
-  },
-  "hair_profile": {
-    "hair_type": "wavy",
-    "hair_type_confidence": 0.88,
-    "hair_length": "medium",
-    "hair_density": "high",
-    "hair_volume": "medium",
-    "raw_predictions": {}
-  }
-}
-```
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `GET` | `/api/hairstyles` | List hairstyles with optional filters (`face_shape`, `hair_type`, `hair_length`, `category`, `style_group`, `maintenance`, `fade_type`). | `200` |
+| `GET` | `/api/hairstyles/search` | Full-text + facet search across the 55-style catalog. | `200` |
+| `GET` | `/api/hairstyles/{hairstyle_id}` | Retrieve full metadata and barber instructions for a single hairstyle ID. | `200` |
 
----
+## History & Favorites (`/api/history`, `/api/favorites`)
 
-## 4. Hairstyle Recommendations
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| `GET` | `/api/history` | List user's sessions with thumbnails plus real aggregated dashboard stats. | `200` |
+| `GET` | `/api/history/{session_id}` | Reopen a full historical session. | `200` |
+| `DELETE` | `/api/history/{session_id}` | Permanently delete session, recommendations, jobs, generated images, and private files. | `200` |
+| `POST` | `/api/favorites` | Bookmark a generated try-on image. | `201` |
+| `GET` | `/api/favorites` | List user's saved hairstyles. | `200` |
+| `DELETE` | `/api/favorites/{favorite_id}` | Remove a saved hairstyle. | `200` |
 
-### `POST /recommendations/?session_id={session_id}`
-Calculate weighted compatibility scores and return top recommended hairstyles with human-readable explanations.
+## System (`/api/health`, `/api/ready`)
 
-**Request Body (Optional Preferences):**
-```json
-{
-  "preferred_length": "medium",
-  "maintenance": "low",
-  "style": "modern",
-  "lifestyle": "casual",
-  "haircut_category": "quiff"
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "session_id": "84c8a2ef-91f8-479c-b17f-71ca37cf6e44",
-  "recommendations": [
-    {
-      "id": "rec-5384-9011",
-      "score": 94.2,
-      "reasons": [
-        "✓ Suitable for your oval face shape",
-        "✓ Works well with wavy hair",
-        "✓ Suitable for your current hair length",
-        "✓ Matches your personal style preferences"
-      ],
-      "explanation": "Textured Quiff is an excellent match for you!",
-      "rank": 1,
-      "hairstyle": {
-        "id": "hs-quiff-01",
-        "name": "Textured Quiff",
-        "description": "A modern quiff with textured, tousled styling on top...",
-        "category": "quiff",
-        "face_shapes": ["oval", "square", "round", "heart"],
-        "hair_types": ["straight", "wavy"],
-        "hair_lengths": ["medium"],
-        "hair_density": ["medium", "high"],
-        "maintenance_level": "medium",
-        "style_tags": ["modern", "textured", "trendy"],
-        "lifestyle_tags": ["casual", "university", "professional"],
-        "difficulty": 3,
-        "image_url": "/assets/hairstyles/textured-quiff.jpg",
-        "thumbnail_url": "/assets/hairstyles/thumbnails/textured-quiff.jpg"
-      }
-    }
-  ]
-}
-```
-
----
-
-## 5. Virtual Try-On
-
-### `POST /tryon/generate`
-Trigger Generative AI virtual try-on for a selected recommendation.
-
-**Request Body:**
-```json
-{
-  "recommendation_id": "rec-5384-9011"
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "id": "tryon-8921-bc34",
-  "session_id": "84c8a2ef-91f8-479c-b17f-71ca37cf6e44",
-  "recommendation_id": "rec-5384-9011",
-  "hairstyle_id": "hs-quiff-01",
-  "original_image_url": "/uploads/84c8a2ef-91f8.jpg",
-  "generated_image_url": "/generated/tryon_9fbc102a.png",
-  "status": "completed",
-  "generation_time_ms": 1420
-}
-```
-
----
-
-## 6. Hairstyles Catalog & Admin
-
-- `GET /hairstyles/?skip=0&limit=50`: Get paginated hairstyle catalog.
-- `GET /hairstyles/{id}`: Get single hairstyle metadata.
-- `POST /hairstyles/`: Create new hairstyle *(Admin only)*.
-- `PUT /hairstyles/{id}`: Update hairstyle metadata *(Admin only)*.
-- `DELETE /hairstyles/{id}`: Delete hairstyle *(Admin only)*.
-
----
-
-## 7. Favorites
-
-- `GET /favorites/`: Get authenticated user's saved hairstyles.
-- `POST /favorites/`: Add a hairstyle / try-on result to favorites.
-- `DELETE /favorites/{id}`: Remove from favorites.
+- `GET /api/health` — Liveness probe + active `ai_mode` and configured Gemini model names.
+- `GET /api/ready` — Readiness probe verifying MongoDB connectivity and storage backend.
